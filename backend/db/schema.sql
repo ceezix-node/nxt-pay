@@ -23,6 +23,23 @@ create table if not exists public.profiles (
   updated_at  timestamptz not null default now()
 );
 
+-- If profiles already existed, "create table if not exists" skipped it, so
+-- make sure every column the app and the policies below need is present.
+alter table public.profiles
+  add column if not exists full_name  text,
+  add column if not exists phone      text,
+  add column if not exists role       text not null default 'customer',
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_role_check') then
+    alter table public.profiles
+      add constraint profiles_role_check check (role in ('customer', 'agent'));
+  end if;
+end $$;
+
 drop trigger if exists profiles_updated_at on public.profiles;
 create trigger profiles_updated_at before update on public.profiles
   for each row execute function public.set_updated_at();
