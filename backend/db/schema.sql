@@ -6,7 +6,7 @@
 create extension if not exists pgcrypto;
 
 -- ---------- shared helper ----------
-create or replace function public.set_updated_at()
+create or replace function public.nxt_set_updated_at()
 returns trigger language plpgsql as $$
 begin
   new.updated_at = now();
@@ -40,9 +40,9 @@ begin
   end if;
 end $$;
 
-drop trigger if exists profiles_updated_at on public.profiles;
-create trigger profiles_updated_at before update on public.profiles
-  for each row execute function public.set_updated_at();
+drop trigger if exists nxt_profiles_updated_at on public.profiles;
+create trigger nxt_profiles_updated_at before update on public.profiles
+  for each row execute function public.nxt_set_updated_at();
 
 alter table public.profiles enable row level security;
 
@@ -57,19 +57,8 @@ create policy "profiles_update_own" on public.profiles
   using (id = auth.uid())
   with check (id = auth.uid() and role = (select p.role from public.profiles p where p.id = auth.uid()));
 
--- Create a profile row automatically on signup.
-create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  insert into public.profiles (id, full_name, phone)
-  values (new.id, new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'phone')
-  on conflict (id) do nothing;
-  return new;
-end $$;
-
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created after insert on auth.users
-  for each row execute function public.handle_new_user();
+-- NOTE: signup triggers (on_auth_user_created, on_auth_user_created_nxtpay)
+-- already exist in this project, so none are created or replaced here.
 
 -- Backfill profiles for users that already exist.
 insert into public.profiles (id)
@@ -103,7 +92,7 @@ create index if not exists topup_orders_user_created_idx
 
 drop trigger if exists topup_orders_updated_at on public.topup_orders;
 create trigger topup_orders_updated_at before update on public.topup_orders
-  for each row execute function public.set_updated_at();
+  for each row execute function public.nxt_set_updated_at();
 
 alter table public.topup_orders enable row level security;
 
