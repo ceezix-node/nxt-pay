@@ -29,6 +29,11 @@ export const useSessionStore = defineStore('session', {
         this.role = data?.role ?? 'customer'
       }
     },
+    async signIn(email, password) {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) throw error
+      await this.syncFromSupabase()
+    },
     async signOut() {
       await supabase.auth.signOut()
       this.user = null

@@ -78,6 +78,9 @@ function startTopUp(meterNumber) {
       >
         Top up meter
       </button>
+      <RouterLink v-if="!session.isAuthenticated" class="home__agent-link" :to="{ name: 'login' }">
+        Sign in
+      </RouterLink>
       <RouterLink v-if="session.isAgent" class="home__agent-link" to="/agent">
         Switch to agent workspace
       </RouterLink>

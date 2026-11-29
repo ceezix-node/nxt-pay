@@ -8,9 +8,15 @@ const routes = [
     component: () => import('@/views/HomeView.vue')
   },
   {
+    path: '/account/login',
+    name: 'login',
+    component: () => import('@/views/account/LoginView.vue')
+  },
+  {
     path: '/top-up-meter',
     name: 'top-up-meter',
-    component: () => import('@/views/TopUpMeterView.vue')
+    component: () => import('@/views/TopUpMeterView.vue'),
+    meta: { requiresAuth: true }
   },
   {
     path: '/top-up-success',
@@ -63,6 +69,11 @@ router.beforeEach(async (to) => {
       // Allow public routes to continue loading.
       // Protected routes remain protected below.
     }
+  }
+
+  // The backend requires a signed-in user to create orders.
+  if ((to.meta.requiresAuth || to.meta.requiresAgent) && !session.isAuthenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
   if (to.meta.requiresAgent && session.role !== 'agent') {
