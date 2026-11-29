@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { useTopUpStore } from '@/stores/topup'
 import { payWithFlutterwave } from '@/lib/flutterwave'
-import { recordTopUp, isBackendHealthy, savePendingTopUp, clearPendingTopUp, retryPendingTopUps } from '@/lib/api'
+import { createTopUpOrder, verifyTopUpPayment, isBackendHealthy, savePendingTopUp, clearPendingTopUp, retryPendingTopUps } from '@/lib/api'
 import ProgressRail from '@/components/ProgressRail.vue'
 import MeterDial from '@/components/MeterDial.vue'
 
@@ -25,6 +25,11 @@ const customAmount = ref('')
 const isPaying = ref(false)
 const payError = ref('')
 const creditPending = ref(false)
+// One key per checkout attempt; reset whenever meter or amount changes.
+const idempotencyKey = ref(null)
+// Must be one of the backend's ELECTRICITY_DISCO_CODES.
+const DISCO_CODE = import.meta.env.VITE_DISCO_CODE
+const METER_TYPE = 'prepaid'
 onMounted(() => { retryPendingTopUps() })
 
 const stepLabel = computed(() => {
@@ -35,6 +40,7 @@ const stepLabel = computed(() => {
 
 async function lookupMeter() {
   if (!meterNumber.value) return
+  idempotencyKey.value = null
   lookupState.value = 'checking'
   // In production this calls the NXT backend to resolve the meter to an
   // account name before money moves — never send a customer straight to
@@ -49,6 +55,7 @@ async function lookupMeter() {
 function chooseAmount(value) {
   amount.value = value
   customAmount.value = ''
+  idempotencyKey.value = null
   topup.setAmount(value)
 }
 
@@ -57,6 +64,7 @@ function useCustomAmount() {
   if (value > 0) {
     amount.value = value
     topup.setAmount(value)
+    idempotencyKey.value = null
   }
 }
 
@@ -70,32 +78,46 @@ async function pay() {
       isPaying.value = false
       return
     }
+
+    const meter = String(meterNumber.value).replace(/\D/g, '')
+    if (!DISCO_CODE) {
+      payError.value = 'Payments are not configured yet. You have not been charged.'
+      isPaying.value = false
+      return
+    }
+
+    idempotencyKey.value ??= crypto.randomUUID()
+    const { order } = await createTopUpOrder(
+      { discoCode: DISCO_CODE, meterNumber: meter, meterType: METER_TYPE, amount: amount.value },
+      idempotencyKey.value
+    )
+    if (order.status !== 'pending_payment') {
+      payError.value = 'This top-up is already being processed. Reference: ' + order.tx_ref
+      isPaying.value = false
+      return
+    }
+
     await payWithFlutterwave({
-      amount: amount.value,
-      currency: topup.currency,
-      meterNumber: meterNumber.value,
+      txRef: order.tx_ref,
+      amount: Number(order.amount),
+      currency: order.currency,
+      meterNumber: meter,
       customerEmail: session.user?.email ?? 'guest@nxtpay.app',
       customerPhone: session.profile?.phone,
       customerName: accountName.value,
       onSuccessful: async (response) => {
-        const payload = {
-          txRef: response.tx_ref,
-          flutterwaveTxId: response.transaction_id,
-          meterNumber: meterNumber.value,
-          amount: amount.value,
-          currency: topup.currency
-        }
-        savePendingTopUp(payload)
+        const pending = { orderId: order.id, flutterwaveTransactionId: response.transaction_id }
+        savePendingTopUp(pending)
         try {
-          const receipt = await recordTopUp(payload)
-          clearPendingTopUp(payload.txRef)
-          topup.completeWithReceipt(receipt)
+          const result = await verifyTopUpPayment(pending.orderId, pending.flutterwaveTransactionId)
+          clearPendingTopUp(pending.orderId)
+          topup.completeWithReceipt({ ...result.order, vending: result.vending })
           isPaying.value = false
           router.push({ name: 'top-up-success' })
         } catch {
           creditPending.value = true
           isPaying.value = false
-          payError.value = 'Payment received but crediting is delayed. Do not pay again. Reference: ' + payload.txRef
+          payError.value = 'Payment received but confirmation is delayed. Do not pay again. Reference: ' + order.tx_ref
         }
       },
       onClose: () => {
@@ -103,7 +125,7 @@ async function pay() {
       }
     })
   } catch {
-    payError.value = "We couldn't open checkout. Check your connection and try again."
+    payError.value = "We couldn't start checkout. Check your connection and try again."
     isPaying.value = false
   }
 }
@@ -209,7 +231,7 @@ function goBack() {
       <button class="btn btn--primary" type="button" :disabled="isPaying || creditPending" @click="pay">
         {{ isPaying ? 'Opening checkout…' : `Pay ${amount} ${topup.currency}` }}
       </button>
-      <p class="topup__fine-print">You'll complete payment securely with Flutterwave. Your token is issued the moment payment clears.</p>
+      <p class="topup__fine-print">You'll complete payment securely with Flutterwave. Your token is issued once payment is confirmed.</p>
     </div>
   </section>
 </template>

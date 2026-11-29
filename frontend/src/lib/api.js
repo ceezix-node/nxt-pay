@@ -36,34 +36,61 @@ export async function fetchTransactionHistory(accountId, { limit = 20 } = {}) {
 // Treat any gateway error (5xx) or network failure as "backend down"
 export async function isBackendHealthy() {
   try {
-    const res = await fetch(baseUrl.replace(/\/$/, '') + '/', {
+    const res = await fetch(baseUrl.replace(/\/$/, '') + '/health', {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000)
     })
-    return res.status < 500
+    return res.ok
   } catch {
     return false
   }
 }
 
-export async function recordTopUp(payload) {
-  return nxtApi.post('payments/topup', {
-    json: payload,
-    headers: { 'Idempotency-Key': payload.txRef },
+// Step 1: server creates the order and owns tx_ref + amount.
+// `idempotencyKey` must be reused for retries of the SAME checkout and
+// regenerated whenever the meter or amount changes.
+export async function createTopUpOrder(
+  { discoCode, meterNumber, meterType, amount },
+  idempotencyKey
+) {
+  return nxtApi.post('topups', {
+    json: { discoCode, meterNumber, meterType, amount },
+    headers: { 'Idempotency-Key': idempotencyKey }
+  }).json()
+}
+
+// Step 2: after Flutterwave reports success, the backend verifies the
+// transaction with Flutterwave itself (never trusts this client).
+export async function verifyTopUpPayment(orderId, flutterwaveTransactionId) {
+  return nxtApi.post(`topups/${orderId}/verify-payment`, {
+    json: { flutterwaveTransactionId: String(flutterwaveTransactionId) },
     timeout: 30000
   }).json()
 }
 
-// Payments that succeeded at Flutterwave but are not yet credited
+export async function fetchTopUpOrder(orderId) {
+  return nxtApi.get(`topups/${orderId}`).json()
+}
+
+// Payments that succeeded at Flutterwave but are not yet verified
+// server-side. Keyed by orderId.
 const KEY = 'nxt:pendingTopUps'
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]') } catch { return [] } }
 const write = (list) => localStorage.setItem(KEY, JSON.stringify(list))
 
-export const savePendingTopUp = (p) => write([...read().filter(x => x.txRef !== p.txRef), p])
-export const clearPendingTopUp = (txRef) => write(read().filter(x => x.txRef !== txRef))
+export const savePendingTopUp = (p) => write([...read().filter(x => x.orderId !== p.orderId), p])
+export const clearPendingTopUp = (orderId) => write(read().filter(x => x.orderId !== orderId))
 
 export async function retryPendingTopUps() {
   for (const p of read()) {
-    try { await recordTopUp(p); clearPendingTopUp(p.txRef) } catch { /* keep for next time */ }
+    try {
+      await verifyTopUpPayment(p.orderId, p.flutterwaveTransactionId)
+      clearPendingTopUp(p.orderId)
+    } catch (error) {
+      // Order gone or tied to another account: retrying will never help.
+      const status = error?.response?.status
+      if (status === 404 || status === 409) clearPendingTopUp(p.orderId)
+      // Anything else (network, 5xx, 402): keep for next time.
+    }
   }
 }

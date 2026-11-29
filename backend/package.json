@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/server.js && node --check src/app.js && node --check src/middleware/authenticate.js"
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/middleware/authenticate.js && node --check src/routes/health.js && node --check src/routes/topups.js && node --check src/lib/flutterwave.js && node --check src/lib/supabaseAdmin.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

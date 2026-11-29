@@ -2,6 +2,7 @@ import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import healthRouter from './routes/health.js'
+import topupsRouter from './routes/topups.js'
 
 const app = express()
 
@@ -19,7 +20,6 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true)
     }
-
     return callback(new Error('Origin not allowed by CORS'))
   },
   methods: ['GET', 'POST', 'OPTIONS'],
@@ -30,11 +30,11 @@ app.use(cors({
   ]
 }))
 
-const prefix = (
-  process.env.API_PREFIX || '/tiamat'
-).replace(/\/+$/, '') || ''
+const prefix = (process.env.API_PREFIX || '/tiamat')
+  .replace(/\/+$/, '') || ''
 
 app.use(prefix, healthRouter)
+app.use(`${prefix}/topups`, topupsRouter)
 
 app.use((req, res) => {
   res.status(404).json({
@@ -48,8 +48,10 @@ app.use((error, _req, res, _next) => {
     return res.status(403).json({ error: error.message })
   }
 
-  return res.status(500).json({
-    error: 'Internal server error'
+  console.error('Request failed:', error.message)
+
+  return res.status(error.statusCode || 500).json({
+    error: error.statusCode ? error.message : 'Internal server error'
   })
 })
 

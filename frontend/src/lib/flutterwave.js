@@ -25,7 +25,7 @@ function loadScript() {
 /**
  * Opens the Flutterwave inline modal.
  * @param {{
- *   amount: number, currency: string, meterNumber: string,
+ *   txRef: string, amount: number, currency: string, meterNumber: string,
  *   customerEmail: string, customerPhone?: string,
  *   onSuccessful: (response: object) => void,
  *   onClose: () => void
@@ -34,11 +34,10 @@ function loadScript() {
 export async function payWithFlutterwave(params) {
   const FlutterwaveCheckout = await loadScript()
   const publicKey = import.meta.env.VITE_FLUTTERWAVE_PUBLIC_KEY
-  const txRef = `nxtpay-${params.meterNumber}-${Date.now()}`
 
   FlutterwaveCheckout({
     public_key: publicKey,
-    tx_ref: txRef,
+    tx_ref: params.txRef, // server-generated; backend matches it to the order
     amount: params.amount,
     currency: params.currency ?? 'NGN',
     payment_options: 'card,mobilemoney,ussd',
@@ -63,5 +62,4 @@ export async function payWithFlutterwave(params) {
     }
   })
 
-  return txRef
 }

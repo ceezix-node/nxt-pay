@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTopUpStore } from '@/stores/topup'
 import MeterDial from '@/components/MeterDial.vue'
@@ -6,6 +7,7 @@ import MeterDial from '@/components/MeterDial.vue'
 const router = useRouter()
 const topup = useTopUpStore()
 const receipt = topup.lastReceipt
+const token = computed(() => receipt?.token ?? receipt?.provider_receipt?.token ?? null)
 
 function startAnother() {
   topup.reset()
@@ -22,9 +24,12 @@ function startAnother() {
       </svg>
     </div>
 
-    <h1 class="success__headline">Token sent.</h1>
-    <p class="success__body">
+    <h1 class="success__headline">{{ token ? 'Token sent.' : 'Payment received.' }}</h1>
+    <p v-if="token" class="success__body">
       Your meter will update automatically. If it doesn't within a minute, enter the token below manually.
+    </p>
+    <p v-else class="success__body">
+      We're generating your token. Keep the reference below. You won't need to pay again.
     </p>
 
     <dl class="receipt">
@@ -36,13 +41,13 @@ function startAnother() {
         <dt>Amount paid</dt>
         <dd><MeterDial :value="topup.amount ?? receipt?.amount" :unit="topup.currency" tone="teal" /></dd>
       </div>
-      <div v-if="receipt?.token" class="receipt__row">
+      <div v-if="token" class="receipt__row">
         <dt>Token</dt>
-        <dd class="meter-figure">{{ receipt.token }}</dd>
+        <dd class="meter-figure">{{ token }}</dd>
       </div>
       <div class="receipt__row">
         <dt>Reference</dt>
-        <dd class="meter-figure">{{ receipt?.reference ?? receipt?.id ?? '—' }}</dd>
+        <dd class="meter-figure">{{ receipt?.tx_ref ?? receipt?.reference ?? receipt?.id ?? '—' }}</dd>
       </div>
     </dl>
 
